@@ -1,65 +1,42 @@
 """
-Codon frequency analyzer.
-Reads a FASTA file (one virus/bacteria genome), slides a window of 3 over the
-sequence, counts every codon, and shows the top 10 with their amino acids.
+Lab 3 - Codon Frequency Analyzer
+Reads a FASTA genome, slides a window of 3 over the sequence,
+counts every codon, shows top 10 with amino acids,
+then asks Claude AI for food sources.
 
 Usage: python codon_analyzer.py genome.fasta
 Requires: pip install matplotlib
 """
 import sys
 import gzip
+import json
+import urllib.request
 from collections import Counter
 
-# RNA codon table (DNA codon -> RNA via T->U, then translate)
 CODON_TABLE = {
-    "UUU": "Phenylalanine", "UUC": "Phenylalanine", "UUA": "Leucine", "UUG": "Leucine",
-    "CUU": "Leucine", "CUC": "Leucine", "CUA": "Leucine", "CUG": "Leucine",
-    "AUU": "Isoleucine", "AUC": "Isoleucine", "AUA": "Isoleucine", "AUG": "Methionine",
-    "GUU": "Valine", "GUC": "Valine", "GUA": "Valine", "GUG": "Valine",
-    "UCU": "Serine", "UCC": "Serine", "UCA": "Serine", "UCG": "Serine",
-    "CCU": "Proline", "CCC": "Proline", "CCA": "Proline", "CCG": "Proline",
-    "ACU": "Threonine", "ACC": "Threonine", "ACA": "Threonine", "ACG": "Threonine",
-    "GCU": "Alanine", "GCC": "Alanine", "GCA": "Alanine", "GCG": "Alanine",
-    "UAU": "Tyrosine", "UAC": "Tyrosine", "UAA": "STOP", "UAG": "STOP",
-    "CAU": "Histidine", "CAC": "Histidine", "CAA": "Glutamine", "CAG": "Glutamine",
-    "AAU": "Asparagine", "AAC": "Asparagine", "AAA": "Lysine", "AAG": "Lysine",
-    "GAU": "Aspartic acid", "GAC": "Aspartic acid", "GAA": "Glutamic acid", "GAG": "Glutamic acid",
-    "UGU": "Cysteine", "UGC": "Cysteine", "UGA": "STOP", "UGG": "Tryptophan",
-    "CGU": "Arginine", "CGC": "Arginine", "CGA": "Arginine", "CGG": "Arginine",
-    "AGU": "Serine", "AGC": "Serine", "AGA": "Arginine", "AGG": "Arginine",
-    "GGU": "Glycine", "GGC": "Glycine", "GGA": "Glycine", "GGG": "Glycine",
-}
-
-# Common food sources for each amino acid
-FOODS = {
-    "Alanine": "meat, fish, eggs, dairy, beans",
-    "Arginine": "nuts, seeds, meat, fish, legumes",
-    "Asparagine": "asparagus, potatoes, eggs, meat, whey",
-    "Aspartic acid": "meat, sugar cane, asparagus, legumes",
-    "Cysteine": "eggs, poultry, garlic, onions, broccoli",
-    "Glutamic acid": "meat, fish, eggs, dairy, soy",
-    "Glutamine": "beef, eggs, dairy, tofu, cabbage",
-    "Glycine": "bone broth, gelatin, meat, fish, legumes",
-    "Histidine": "meat, fish, dairy, nuts, whole grains",
-    "Isoleucine": "chicken, fish, eggs, lentils, cheese",
-    "Leucine": "beef, chicken, fish, eggs, soy, dairy",
-    "Lysine": "red meat, fish, eggs, dairy, legumes",
-    "Methionine": "eggs, fish, meat, Brazil nuts, sesame seeds",
-    "Phenylalanine": "meat, fish, eggs, dairy, soy",
-    "Proline": "meat, dairy, eggs, cabbage, asparagus",
-    "Serine": "eggs, soy, meat, dairy, nuts",
-    "Threonine": "meat, dairy, eggs, lentils, sesame seeds",
-    "Tryptophan": "turkey, eggs, cheese, nuts, seeds, tofu",
-    "Tyrosine": "cheese, soy, chicken, fish, almonds",
-    "Valine": "meat, dairy, mushrooms, peanuts, soy",
-    "STOP": "- (stop signal, not an amino acid)",
+    "UUU": "Phenylalanine", "UUC": "Phenylalanine", "UUA": "Leucine",   "UUG": "Leucine",
+    "CUU": "Leucine",       "CUC": "Leucine",       "CUA": "Leucine",   "CUG": "Leucine",
+    "AUU": "Isoleucine",    "AUC": "Isoleucine",    "AUA": "Isoleucine","AUG": "Methionine",
+    "GUU": "Valine",        "GUC": "Valine",        "GUA": "Valine",    "GUG": "Valine",
+    "UCU": "Serine",        "UCC": "Serine",        "UCA": "Serine",    "UCG": "Serine",
+    "CCU": "Proline",       "CCC": "Proline",       "CCA": "Proline",   "CCG": "Proline",
+    "ACU": "Threonine",     "ACC": "Threonine",     "ACA": "Threonine", "ACG": "Threonine",
+    "GCU": "Alanine",       "GCC": "Alanine",       "GCA": "Alanine",   "GCG": "Alanine",
+    "UAU": "Tyrosine",      "UAC": "Tyrosine",      "UAA": "STOP",      "UAG": "STOP",
+    "CAU": "Histidine",     "CAC": "Histidine",     "CAA": "Glutamine", "CAG": "Glutamine",
+    "AAU": "Asparagine",    "AAC": "Asparagine",    "AAA": "Lysine",    "AAG": "Lysine",
+    "GAU": "Aspartic acid", "GAC": "Aspartic acid", "GAA": "Glutamic acid","GAG": "Glutamic acid",
+    "UGU": "Cysteine",      "UGC": "Cysteine",      "UGA": "STOP",      "UGG": "Tryptophan",
+    "CGU": "Arginine",      "CGC": "Arginine",      "CGA": "Arginine",  "CGG": "Arginine",
+    "AGU": "Serine",        "AGC": "Serine",        "AGA": "Arginine",  "AGG": "Arginine",
+    "GGU": "Glycine",       "GGC": "Glycine",       "GGA": "Glycine",   "GGG": "Glycine",
 }
 
 
 def read_fasta(path):
     """Return the genome sequence (uppercase) from a FASTA file."""
     seq = []
-    opener = gzip.open if path.endswith('.gz') else open  # supports .fna.gz from NCBI
+    opener = gzip.open if path.endswith('.gz') else open
     with opener(path, 'rt') as f:
         for line in f:
             line = line.strip()
@@ -74,9 +51,41 @@ def count_codons(seq):
     counts = Counter()
     for i in range(len(seq) - 2):
         codon = seq[i:i + 3]
-        if set(codon) <= set("ACGT"):  # skip N or other ambiguous bases
+        if set(codon) <= set("ACGT"):
             counts[codon] += 1
     return counts
+
+
+def ask_ai(amino_acids):
+    """Ask Claude AI what foods contain these amino acids."""
+    aa_list = ", ".join(amino_acids)
+    prompt = (
+        f"I analyzed the SARS-CoV-2 genome and found these top amino acids "
+        f"from the most frequent codons: {aa_list}. "
+        f"For each amino acid, give me the top 3 food sources that contain it. "
+        f"Reply with one line per amino acid in this exact format: "
+        f"AminoAcid: food1, food2, food3"
+    )
+
+    payload = json.dumps({
+        "model": "claude-haiku-5-5",
+        "max_tokens": 600,
+        "messages": [{"role": "user", "content": prompt}]
+    }).encode()
+
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read())
+            return data["content"][0]["text"]
+    except Exception as e:
+        return f"AI call failed: {e}"
 
 
 def show_chart(top10):
@@ -98,8 +107,7 @@ def show_chart(top10):
 
 
 def main():
-    # Works with the VS Code Run button too: defaults to genome.fasta
-    path = sys.argv[1] if len(sys.argv) > 1 else "genome.fasta"
+    path = sys.argv[1] if len(sys.argv) > 1 else "GCF_009858895.2_ASM985889v3_genomic.fna"
     seq = read_fasta(path)
     counts = count_codons(seq)
     total = sum(counts.values())
@@ -110,18 +118,20 @@ def main():
     print("-" * 50)
 
     top10 = counts.most_common(10)
+    amino_acids = []
+    seen = set()
     for rank, (codon, n) in enumerate(top10, 1):
         rna = codon.replace("T", "U")
-        aa = CODON_TABLE[rna]
+        aa  = CODON_TABLE[rna]
         print(f"{rank:<5}{codon:<6}{rna:<6}{n:<9}{n / total * 100:<9.2f}{aa}")
-
-    print("\nFood sources for the amino acids of the top 10 codons:")
-    seen = set()
-    for codon, _ in top10:
-        aa = CODON_TABLE[codon.replace("T", "U")]
-        if aa not in seen:
+        if aa != "STOP" and aa not in seen:
+            amino_acids.append(aa)
             seen.add(aa)
-            print(f"  {aa}: {FOODS[aa]}")
+
+    print("\n" + "=" * 55)
+    print("AI AGENT - Foods for the top 10 amino acids:")
+    print("=" * 55)
+    print(ask_ai(amino_acids))
 
     show_chart(top10)
 
